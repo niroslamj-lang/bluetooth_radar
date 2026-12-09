@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ชุดสาธิตเรดาร์หาสัญญาณ Bluetooth DIY</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #0b132b; color: #fff; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+  .header { text-align: center; margin-bottom: 16px; }
+  .header h1 { color: #00f5d4; font-size: 1.5rem; }
+  .header p { color: #a0c4ff; font-size: 0.9rem; }
+  .board { background: #16213e; border: 2px solid #00f5d4; border-radius: 16px; padding: 20px; max-width: 720px; width: 100%; }
+  .lcd-frame { background: #1b263b; padding: 12px; border-radius: 10px; border: 3px solid #415a77; margin-bottom: 16px; }
+  .lcd-screen { background: #9ef01a; color: #132a13; font-family: 'Courier New', monospace; font-weight: bold; padding: 12px; border-radius: 6px; font-size: 1.4rem; letter-spacing: 2px; }
+  .status-bar { display: flex; justify-content: space-around; background: #0f172a; padding: 10px; border-radius: 10px; margin-bottom: 16px; border: 1px solid #334155; }
+  .led-item { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: #cbd5e1; }
+  .led { width: 16px; height: 16px; border-radius: 50%; background: #334155; border: 1px solid #64748b; }
+  .led.g.on { background: #22c55e; box-shadow: 0 0 12px #22c55e; }
+  .led.y.on { background: #eab308; box-shadow: 0 0 12px #eab308; }
+  .led.r.on { background: #ef4444; box-shadow: 0 0 12px #ef4444; }
+  .map-area { position: relative; width: 100%; height: 320px; background: radial-gradient(circle, #1e293b 1px, #0f172a 1px); background-size: 20px 20px; border: 2px solid #38bdf8; border-radius: 12px; overflow: hidden; cursor: crosshair; touch-action: none; margin-bottom: 16px; }
+  .zone-label { position: absolute; font-size: 0.75rem; color: rgba(255,255,255,0.25); pointer-events: none; font-weight: bold; }
+  .victim { position: absolute; width: 28px; height: 28px; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(239, 68, 68, 0.25); border: 2px dashed #ef4444; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: #fca5a5; opacity: 0.15; transition: opacity 0.3s; pointer-events: none; }
+  .victim.revealed, .victim.found { opacity: 1; background: rgba(239, 68, 68, 0.85); color: #fff; font-weight: bold; border-style: solid; box-shadow: 0 0 15px #ef4444; }
+  .radar-unit { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%); background: #0284c7; border: 3px solid #38bdf8; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 0.75rem; box-shadow: 0 0 20px rgba(56, 189, 248, 0.6); z-index: 10; pointer-events: none; }
+  .radar-ring { position: absolute; width: 120px; height: 120px; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 50%; animation: pulse 1.5s infinite; pointer-events: none; }
+  @keyframes pulse { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+  .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  button { font-family: inherit; border: none; border-radius: 8px; padding: 12px; font-size: 0.9rem; font-weight: bold; cursor: pointer; color: #fff; }
+  .b-power { background: #16a34a; }
+  .b-power.off { background: #dc2626; }
+  .b-hide { background: #d97706; }
+  .b-rand { background: #0284c7; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>ชุดสาธิตเรดาร์หาสัญญาณ Bluetooth DIY</h1>
+    <p>โรงเรียนธรรมวิทยามูลนิธิ | โครงการ SATFINDER THAILAND</p>
+  </div>
+  <div class="board">
+    <div class="lcd-frame">
+      <div class="lcd-screen">
+        <div id="l1">BLE SOS RADAR</div>
+        <div id="l2">PRESS START...</div>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div class="led-item"><div id="lg" class="led g"></div>เขียว: ระยะไกล (>3m)</div>
+      <div class="led-item"><div id="ly" class="led y"></div>เหลือง: ปานกลาง (1-3m)</div>
+      <div class="led-item"><div id="lr" class="led r"></div>แดง: ใกล้มาก (<1m)</div>
+    </div>
+
+    <div class="map-area" id="map">
+      <div class="zone-label" style="top:15px;left:15px;">ZONE A (อาคาร 1)</div>
+      <div class="zone-label" style="top:15px;right:15px;">ZONE B (ห้องปฏิบัติการ)</div>
+      <div class="zone-label" style="bottom:15px;left:15px;">ZONE C (ลานกิจกรรม)</div>
+      <div class="zone-label" style="bottom:15px;right:15px;">ZONE D (ทางออกฉุกเฉิน)</div>
+      <div id="victims-layer"></div>
+      <div class="radar-unit" id="radar">RADAR<div class="radar-ring"></div></div>
+    </div>
+
+    <div class="btns">
+      <button class="b-power off" id="btnPower">เปิดเครื่องเรดาร์ (OFF)</button>
+      <button class="b-hide" id="btnReveal">เฉลยจุดซ่อน: ปิด</button>
+      <button class="b-rand" id="btnRand">สุ่มจุดซ่อนใหม่</button>
+    </div>
+  </div>
+
+<script>
+window.onload = function() {
+  let isOn = false, reveal = false, rx = 340, ry = 160;
+  let targets = [];
+  let ctx = null, beepTimer = null, currentDelay = 0;
+
+  const map = document.getElementById('map');
+  const radar = document.getElementById('radar');
+  const vLayer = document.getElementById('victims-layer');
+  const l1 = document.getElementById('l1'), l2 = document.getElementById('l2');
+  const lg = document.getElementById('lg'), ly = document.getElementById('ly'), lr = document.getElementById('lr');
+
+  function playBeep() {
+    if (!isOn) return;
+    try {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.value = 1000;
+      gain.gain.value = 0.15;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      setTimeout(() => { osc.stop(); osc.disconnect(); }, 50);
+    } catch(e) {}
+  }
+
+  function spawnTargets() {
+    const names = ['SOS_ZONE_A', 'SOS_ROOM_1', 'SOS_EXIT_2'];
+    vLayer.innerHTML = '';
+    targets = names.map(name => {
+      const x = 50 + Math.random() * (map.clientWidth - 100);
+      const y = 50 + Math.random() * (map.clientHeight - 100);
+      const el = document.createElement('div');
+      el.className = 'victim' + (reveal ? ' revealed' : '');
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.textContent = 'SOS';
+      vLayer.appendChild(el);
+      return { name, x, y, el };
+    });
+    updateScan();
+  }
+
+  function updateRadarPos(clientX, clientY) {
+    const rect = map.getBoundingClientRect();
+    rx = Math.max(20, Math.min(rect.width - 20, clientX - rect.left));
+    ry = Math.max(20, Math.min(rect.height - 20, clientY - rect.top));
+    radar.style.left = rx + 'px';
+    radar.style.top = ry + 'px';
+    updateScan();
+  }
+
+  function setBeepInterval(delay) {
+    if (delay === currentDelay) return;
+    currentDelay = delay;
+    clearInterval(beepTimer);
+    if (delay > 0 && isOn) {
+      playBeep();
+      beepTimer = setInterval(playBeep, delay);
+    }
+  }
+
+  function updateScan() {
+    if (!isOn) {
+      lg.classList.remove('on'); ly.classList.remove('on'); lr.classList.remove('on');
+      setBeepInterval(0);
+      return;
+    }
+
+    let best = null, minDist = 9999;
+    targets.forEach(t => {
+      const pxDist = Math.hypot(rx - t.x, ry - t.y);
+      const meters = (pxDist / 45).toFixed(1);
+      if (pxDist < 30) t.el.classList.add('found');
+      if (pxDist < minDist) { minDist = pxDist; best = { ...t, meters: parseFloat(meters) }; }
+    });
+
+    lg.classList.remove('on'); ly.classList.remove('on'); lr.classList.remove('on');
+
+    if (best && best.meters <= 6.5) {
+      const rssi = Math.round(-42 - (best.meters * 8));
+      l1.textContent = 'LOC:' + best.name;
+      l2.textContent = 'D:' + best.meters.toFixed(1) + 'm (' + rssi + ')';
+
+      if (best.meters < 1.0) {
+        lr.classList.add('on');
+        setBeepInterval(160);
+      } else if (best.meters <= 3.0) {
+        ly.classList.add('on');
+        setBeepInterval(400);
+      } else {
+        lg.classList.add('on');
+        setBeepInterval(800);
+      }
+    } else {
+      l1.textContent = 'SCANNING SOS...';
+      l2.textContent = 'No Target Found';
+      setBeepInterval(0);
+    }
+  }
+
+  let dragging = false;
+  map.onmousedown = (e) => { dragging = true; updateRadarPos(e.clientX, e.clientY); };
+  window.onmousemove = (e) => { if (dragging) updateRadarPos(e.clientX, e.clientY); };
+  window.onmouseup = () => { dragging = false; };
+  map.ontouchstart = (e) => { dragging = true; updateRadarPos(e.touches[0].clientX, e.touches[0].clientY); };
+  map.ontouchmove = (e) => { if (dragging) { e.preventDefault(); updateRadarPos(e.touches[0].clientX, e.touches[0].clientY); } };
+  map.ontouchend = () => { dragging = false; };
+
+  document.getElementById('btnPower').onclick = function() {
+    isOn = !isOn;
+    this.textContent = isOn ? 'ปิดเครื่องเรดาร์ (ON)' : 'เปิดเครื่องเรดาร์ (OFF)';
+    this.classList.toggle('off', !isOn);
+    if (!isOn) {
+      l1.textContent = 'BLE SOS RADAR';
+      l2.textContent = 'SYSTEM OFF';
+    }
+    updateScan();
+  };
+
+  document.getElementById('btnReveal').onclick = function() {
+    reveal = !reveal;
+    this.textContent = 'เฉลยจุดซ่อน: ' + (reveal ? 'เปิด' : 'ปิด');
+    targets.forEach(t => t.el.classList.toggle('revealed', reveal));
+  };
+
+  document.getElementById('btnRand').onclick = spawnTargets;
+
+  radar.style.left = rx + 'px';
+  radar.style.top = ry + 'px';
+  spawnTargets();
+};
+</script>
+</body>
+</html>
